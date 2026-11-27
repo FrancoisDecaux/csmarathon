@@ -79,7 +79,7 @@ p.fx{border-left:5px solid var(--ochre);background:var(--paper-deep);padding:10p
 .gate-wait{color:var(--ink-soft);font-size:16px;margin:0 0 12px}
 .gate-alt{margin:14px 0 0;text-align:center}
 .gate-alt button:not(.btn){background:none;border:0;padding:6px;font:inherit;font-size:15px;color:var(--ink-soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-#gate-next{margin-top:26px}
+.gate-thanks{font-family:var(--font-display);font-weight:700;font-size:18px;color:var(--rust);margin:0 0 18px}
 .opts{display:flex;flex-direction:column;gap:10px}
 .opt{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;text-align:left;background:var(--paper);border:2px solid var(--ink);border-radius:4px;padding:13px 14px;line-height:1.35;box-shadow:3px 3px 0 var(--ink);transition:transform .08s,box-shadow .08s}
 .opt:hover{background:#fff8e6}
@@ -312,7 +312,7 @@ const gated = () => GATE_AT && S.cur === GATE_AT && !mailOk;
 function gateCue(){
   return `<div id="gate"><h2 class="cue-t">Avant d’aller plus loin</h2>
     <div id="gate-form"><p class="gate-wait" id="gate-wait">Le formulaire arrive…</p></div>
-    <p class="gate-alt" id="gate-alt"><button data-act="skipgate">Déjà inscrit ? Continuer ma partie</button></p></div>`;
+    <p class="gate-alt" id="gate-alt"></p></div>`;
 }
 // Le script Beehiiv n'est exécuté que s'il est créé par le DOM (pas par innerHTML).
 function mountGate(){
@@ -332,28 +332,34 @@ function gateFallback(){
   w.textContent = "Le formulaire ne s’affiche pas (un bloqueur de publicité, peut-être). Tu peux continuer ta partie.";
   a.innerHTML = `<button class="btn wide" data-act="skipgate">Continuer ma partie</button>`;
 }
-// keepForm : on laisse le message de confirmation du formulaire à l'écran et on affiche les choix dessous.
-function unlockMail(keepForm){
+// thanks : le joueur vient de s'inscrire, on le remercie au-dessus des choix.
+let thanks = false;
+function unlockMail(justSubscribed){
   if(mailOk) return;
   mailOk = true; try{ localStorage.setItem(OK_KEY, "1"); }catch(e){}
   if(S.screen !== "chapter" || S.cur !== GATE_AT || !$("#gate")) return;
-  if(!keepForm){ renderCue(); return; }
-  const a = $("#gate-alt"); if(a) a.remove();
-  const next = document.createElement("div"); next.id = "gate-next"; next.innerHTML = cue(DATA[S.cur]);
-  $("#cue").appendChild(next);
-  next.scrollIntoView({block:"center", behavior: reduced() ? "auto" : "smooth"});
+  thanks = !!justSubscribed;
+  // Un court délai laisse le script Beehiiv enregistrer l'inscription avant que le formulaire disparaisse.
+  setTimeout(() => {
+    if(S.screen !== "chapter" || S.cur !== GATE_AT) return;
+    renderCue(); const el = $("#cue"); if(el) el.scrollIntoView({block:"center", behavior: reduced() ? "auto" : "smooth"});
+  }, justSubscribed ? 500 : 0);
 }
+// En phase de capture, pour passer avant le script Beehiiv : sa fenêtre de confirmation est bloquée,
+// le jeu affiche son propre remerciement.
 window.addEventListener("message", (ev) => {
   if(ev.origin !== FORM_ORIGIN) return;
   let d = ev.data; if(typeof d === "string"){ try{ d = JSON.parse(d); }catch(e){ return; } }
   const type = d && d.type;
-  if(type === "beehiiv:submitted" || type === "beehiiv:success-toast" || type === "beehiiv:redirect") unlockMail(true);
-});
+  if(type === "beehiiv:success-toast"){ ev.stopImmediatePropagation(); unlockMail(true); }
+  else if(type === "beehiiv:submitted" || type === "beehiiv:redirect") unlockMail(true);
+}, true);
 // Beehiiv masque le formulaire à un visiteur déjà inscrit depuis ce navigateur : la partie continue.
 document.addEventListener("beehiiv:form-suppressed", () => unlockMail(false));
 function cue(c){
   const nx = c.next;
   if(gated() && nx.type !== "end") return gateCue();
+  if(thanks && S.cur === GATE_AT){ thanks = false; return `<p class="gate-thanks">Merci ! Ta partie reprend.</p>` + cue(c); }
   if(nx.type === "goto") return `<h2 class="cue-t">La suite</h2><button class="btn wide" data-act="go" data-to="${nx.to}">${esc(nx.label)} ${toChip(nx.to)}</button>`;
   if(nx.type === "choice") return `<h2 class="cue-t">À toi de choisir</h2><p class="cue-q">${esc(nx.intro)}</p><div class="opts">${nx.options.map(o => `<button class="opt" data-act="go" data-to="${o[0]}"><span>${esc(o[1])}</span>${toChip(o[0])}</button>`).join("")}</div>`;
   if(nx.type === "hasard"){
